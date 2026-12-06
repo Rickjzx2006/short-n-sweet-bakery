@@ -801,10 +801,21 @@ function clearFieldError(input) {
 /* ==========================================================================
    RECIBO Y CONFIRMACIÓN DE ORDEN (Criterio Éxito Stakeholder 4: <2 min en local)
    ========================================================================== */
-function showOrderConfirmationModal(order) {
+function showOrderConfirmationModal(order, options = {}) {
   const modal = document.getElementById('orderSuccessModal');
   const backdrop = document.getElementById('orderSuccessBackdrop');
   if (!modal) return;
+
+  const modalTitle = modal.querySelector('.modal-title');
+  if (modalTitle) {
+    if (options.isHistoryView) {
+      modalTitle.innerHTML = order.status === 'cancelled'
+        ? '<span>🧾</span> Detalle de la Orden <span class="badge badge-cancelled" style="margin-left: 8px;">Cancelado</span>'
+        : '<span>🧾</span> Detalle de la Orden';
+    } else {
+      modalTitle.innerHTML = '<span>🎉</span> ¡Orden Recibida con Éxito!';
+    }
+  }
 
   document.getElementById('receiptOrderNumber').textContent = order.orderNumber;
   document.getElementById('receiptDate').textContent = order.date;
@@ -871,7 +882,9 @@ function showOrderConfirmationModal(order) {
   if (backdrop) backdrop.classList.add('active');
   document.body.style.overflow = 'hidden';
 
-  window.showToast?.('¡Orden confirmada con éxito! Te hemos enviado un comprobante.', 'success');
+  if (!options.isHistoryView) {
+    window.showToast?.('¡Orden confirmada con éxito! Te hemos enviado un comprobante.', 'success');
+  }
 }
 
 window.closeOrderSuccessModal = function() {
@@ -1001,6 +1014,24 @@ function initAccountModal() {
   const closeBtn = document.getElementById('closeAccountModal');
   const historyContainer = document.getElementById('accountOrdersHistory');
 
+  const cancelModal = document.getElementById('cancelOrderModal');
+  const cancelBackdrop = document.getElementById('cancelOrderModalBackdrop');
+  const closeCancelBtn = document.getElementById('closeCancelOrderModal');
+  const abortCancelBtn = document.getElementById('abortCancelOrderBtn');
+  const cancelForm = document.getElementById('cancelOrderForm');
+  const cancelReasonSelect = document.getElementById('cancelReasonSelect');
+  const cancelReasonDetails = document.getElementById('cancelReasonDetails');
+  const cancelOrderNumberLabel = document.getElementById('cancelOrderNumberLabel');
+
+  let pendingCancelOrderNumber = null;
+
+  const escapeHtml = (str) => String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+
   const openAccount = () => {
     renderHistory();
     if (modal) modal.classList.add('active');
@@ -1014,9 +1045,100 @@ function initAccountModal() {
     document.body.style.overflow = '';
   };
 
+  const openCancelModal = (orderNumber) => {
+    pendingCancelOrderNumber = orderNumber;
+    if (cancelOrderNumberLabel) cancelOrderNumberLabel.textContent = orderNumber;
+    if (cancelForm) cancelForm.reset();
+    if (cancelModal) cancelModal.classList.add('active');
+    if (cancelBackdrop) cancelBackdrop.classList.add('active');
+  };
+
+  const closeCancelModal = () => {
+    pendingCancelOrderNumber = null;
+    if (cancelModal) cancelModal.classList.remove('active');
+    if (cancelBackdrop) cancelBackdrop.classList.remove('active');
+  };
+
   if (accountBtn) accountBtn.addEventListener('click', openAccount);
   if (closeBtn) closeBtn.addEventListener('click', closeAccount);
   if (backdrop) backdrop.addEventListener('click', closeAccount);
+
+  if (closeCancelBtn) closeCancelBtn.addEventListener('click', closeCancelModal);
+  if (abortCancelBtn) abortCancelBtn.addEventListener('click', closeCancelModal);
+  if (cancelBackdrop) cancelBackdrop.addEventListener('click', closeCancelModal);
+
+  if (historyContainer) {
+    historyContainer.addEventListener('click', (e) => {
+      const viewBtn = e.target.closest('.btn-view-order');
+      if (viewBtn) {
+        const orderNumber = viewBtn.dataset.orderNumber;
+        if (!orderNumber) return;
+
+        try {
+          const orders = JSON.parse(localStorage.getItem('sns_orders_history') || '[]');
+          const order = orders.find(ord => ord.orderNumber === orderNumber);
+          if (order) {
+            closeAccount();
+            showOrderConfirmationModal(order, { isHistoryView: true });
+          }
+        } catch (err) {
+          console.error(err);
+        }
+        return;
+      }
+
+      const cancelBtn = e.target.closest('.btn-cancel-order');
+      if (!cancelBtn) return;
+
+      const orderNumber = cancelBtn.dataset.orderNumber;
+      if (!orderNumber) return;
+
+      openCancelModal(orderNumber);
+    });
+  }
+
+  if (cancelForm) {
+    cancelForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (!pendingCancelOrderNumber) return;
+
+      const reason = cancelReasonSelect ? cancelReasonSelect.value.trim() : '';
+      const details = cancelReasonDetails ? cancelReasonDetails.value.trim() : '';
+
+      if (!reason) {
+        window.showToast?.('Por favor selecciona un motivo de cancelación.', 'warning');
+        cancelReasonSelect?.focus();
+        return;
+      }
+
+      if (reason === 'Otro motivo' && !details) {
+        window.showToast?.('Por favor escribe los detalles del motivo de cancelación.', 'warning');
+        cancelReasonDetails?.focus();
+        return;
+      }
+
+      const fullReason = reason === 'Otro motivo'
+        ? details
+        : (details ? `${reason}: ${details}` : reason);
+
+      cancelOrder(pendingCancelOrderNumber, fullReason);
+      closeCancelModal();
+    });
+  }
+
+  function cancelOrder(orderNumber, cancelReason) {
+    try {
+      const orders = JSON.parse(localStorage.getItem('sns_orders_history') || '[]');
+      const updatedOrders = orders.map(ord =>
+        ord.orderNumber === orderNumber ? { ...ord, status: 'cancelled', cancelReason } : ord
+      );
+      localStorage.setItem('sns_orders_history', JSON.stringify(updatedOrders));
+      renderHistory();
+      window.showToast?.(`Pedido ${orderNumber} cancelado.`, 'info');
+    } catch (e) {
+      console.error(e);
+    }
+  }
 
   function renderHistory() {
     if (!historyContainer) return;
@@ -1033,24 +1155,45 @@ function initAccountModal() {
         return;
       }
 
-      historyContainer.innerHTML = orders.map(ord => `
-        <div class="history-order-card">
-          <div class="history-order-head">
-            <strong>Orden ${ord.orderNumber}</strong>
-            <span class="badge ${ord.deliveryMethod === 'pickup' ? 'badge-brand' : 'badge-shipping'}">
-              ${ord.deliveryMethod === 'pickup' ? 'Retiro en Local' : 'Envío a Domicilio'}
-            </span>
+      historyContainer.innerHTML = orders.map(ord => {
+        const isCancelled = ord.status === 'cancelled';
+        return `
+          <div class="history-order-card ${isCancelled ? 'is-cancelled' : ''}">
+            <div class="history-order-head">
+              <strong>Orden ${ord.orderNumber}</strong>
+              <div class="history-order-badges">
+                <span class="badge ${ord.deliveryMethod === 'pickup' ? 'badge-brand' : 'badge-shipping'}">
+                  ${ord.deliveryMethod === 'pickup' ? 'Retiro en Local' : 'Envío a Domicilio'}
+                </span>
+                ${isCancelled ? '<span class="badge badge-cancelled">Cancelado</span>' : ''}
+              </div>
+            </div>
+            <div class="history-order-date">${ord.date}</div>
+            <div class="history-order-summary">
+              ${ord.items.map(it => `<div>• ${it.quantity}x ${it.name}</div>`).join('')}
+            </div>
+            ${isCancelled && ord.cancelReason ? `
+              <div class="history-order-cancel-reason">
+                <strong>Motivo:</strong> ${escapeHtml(ord.cancelReason)}
+              </div>
+            ` : ''}
+            <div class="history-order-foot">
+              <span>Total: <strong>${window.cartInstance.formatCurrency(ord.calculations.total)}</strong></span>
+              <span class="customer-tag">👤 ${ord.customer.name}</span>
+            </div>
+            <div class="history-order-actions">
+              <button type="button" class="btn-view-order" data-order-number="${ord.orderNumber}">
+                Ver orden
+              </button>
+              ${!isCancelled ? `
+                <button type="button" class="btn-cancel-order" data-order-number="${ord.orderNumber}">
+                  Cancelar pedido
+                </button>
+              ` : ''}
+            </div>
           </div>
-          <div class="history-order-date">${ord.date}</div>
-          <div class="history-order-summary">
-            ${ord.items.map(it => `<div>• ${it.quantity}x ${it.name}</div>`).join('')}
-          </div>
-          <div class="history-order-foot">
-            <span>Total: <strong>${window.cartInstance.formatCurrency(ord.calculations.total)}</strong></span>
-            <span class="customer-tag">👤 ${ord.customer.name}</span>
-          </div>
-        </div>
-      `).join('');
+        `;
+      }).join('');
     } catch (e) {
       console.error(e);
     }

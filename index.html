@@ -820,12 +820,9 @@
         </table>
 
         <div class="receipt-qr-area">
-          <div>
-            <div style="font-size: 0.8rem; font-weight: 700; color: var(--accent-chocolate);">Código de Retiro Rápido:</div>
-            <div style="font-size: 0.75rem; color: var(--text-muted);">Muestra este código al llegar para atención en menos de 2 minutos.</div>
-            <div style="font-size: 0.75rem; color: var(--text-muted); margin-top: 4px;">Método: <span id="receiptPaymentMethod">Tarjeta</span> <span id="receiptCardLast4"></span></div>
+          <div style="font-size: 0.8rem; color: var(--text-muted);">
+            Método de pago: <strong style="color: var(--accent-chocolate);"><span id="receiptPaymentMethod">Tarjeta</span> <span id="receiptCardLast4"></span></strong>
           </div>
-          <div class="qr-code-mock" title="Código QR simulado para lectura en mostrador"></div>
         </div>
 
       </div>
@@ -903,6 +900,42 @@
         Aquí puedes consultar el estado y comprobantes de tus compras recientes en Short N' Sweet Bakery.
       </p>
       <div id="accountOrdersHistory"></div>
+    </div>
+  </div>
+
+  <!-- ==========================================================================
+       MODAL DE CANCELACIÓN DE PEDIDO
+       ========================================================================== -->
+  <div class="modal-backdrop" id="cancelOrderModalBackdrop"></div>
+  <div class="app-modal" id="cancelOrderModal" role="dialog" aria-modal="true" aria-labelledby="cancelOrderModalTitle">
+    <div class="modal-header-bar">
+      <h3 class="modal-title" id="cancelOrderModalTitle">
+        <span>⚠️</span> Cancelar Pedido <span id="cancelOrderNumberLabel"></span>
+      </h3>
+      <button type="button" class="btn-close-drawer" id="closeCancelOrderModal" aria-label="Cerrar modal de cancelación">&times;</button>
+    </div>
+    <div class="modal-scrollable-body">
+      <form id="cancelOrderForm">
+        <div class="form-group">
+          <label for="cancelReasonSelect" class="form-label">Motivo de la cancelación *</label>
+          <select id="cancelReasonSelect" class="form-input" required>
+            <option value="">Selecciona un motivo...</option>
+            <option value="Cambié de opinión">Cambié de opinión</option>
+            <option value="Error en los productos o cantidades">Error en los productos o cantidades</option>
+            <option value="Tiempo de entrega o retiro">Tiempo de entrega o retiro</option>
+            <option value="Encontré otra opción">Encontré otra opción</option>
+            <option value="Otro motivo">Otro motivo</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="cancelReasonDetails" class="form-label">Detalles adicionales</label>
+          <textarea id="cancelReasonDetails" class="form-input" rows="3" placeholder="Cuéntanos más detalles (obligatorio si seleccionaste 'Otro motivo')..."></textarea>
+        </div>
+        <div class="cancel-modal-actions">
+          <button type="button" class="btn btn-secondary-modal" id="abortCancelOrderBtn">Volver</button>
+          <button type="submit" class="btn btn-confirm-cancel">Confirmar Cancelación</button>
+        </div>
+      </form>
     </div>
   </div>
 
