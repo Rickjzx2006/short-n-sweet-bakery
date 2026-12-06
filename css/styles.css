@@ -1503,14 +1503,6 @@ button {
   margin-top: 16px;
 }
 
-.qr-code-mock {
-  width: 68px;
-  height: 68px;
-  background: repeating-linear-gradient(45deg, #1e293b, #1e293b 4px, #ffffff 4px, #ffffff 8px);
-  border: 2px solid #1e293b;
-  border-radius: 6px;
-}
-
 /* --- MODAL DETALLE RÁPIDO DE PRODUCTO --- */
 .quickview-grid {
   display: grid;
@@ -2068,6 +2060,113 @@ button {
   padding-top: 8px;
 }
 
+.history-order-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.badge-cancelled {
+  background-color: #fee2e2;
+  color: #b91c1c;
+}
+
+.history-order-card.is-cancelled {
+  opacity: 0.78;
+  background-color: #fdf8f8;
+  border-color: #fecaca;
+}
+
+.history-order-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.btn-view-order {
+  background-color: transparent;
+  color: var(--primary);
+  border: 1px solid var(--primary);
+  border-radius: var(--radius-sm, 6px);
+  padding: 5px 12px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.btn-view-order:hover {
+  background-color: var(--primary);
+  color: #ffffff;
+}
+
+.btn-cancel-order {
+  background-color: transparent;
+  color: #b91c1c;
+  border: 1px solid #fca5a5;
+  border-radius: var(--radius-sm, 6px);
+  padding: 5px 12px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+}
+
+.btn-cancel-order:hover {
+  background-color: #dc2626;
+  color: #ffffff;
+  border-color: #dc2626;
+}
+
+.history-order-cancel-reason {
+  font-size: 0.82rem;
+  color: #991b1b;
+  background-color: #fef2f2;
+  border-left: 3px solid #ef4444;
+  padding: 6px 10px;
+  border-radius: 4px;
+  margin-bottom: 10px;
+}
+
+#cancelOrderModalBackdrop {
+  z-index: 1300;
+}
+
+#cancelOrderModal {
+  z-index: 1310;
+  max-width: 480px;
+}
+
+.cancel-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.btn-secondary-modal {
+  background-color: #f3f4f6;
+  color: var(--text-dark);
+  border: 1px solid var(--border-light);
+}
+
+.btn-secondary-modal:hover {
+  background-color: #e5e7eb;
+}
+
+.btn-confirm-cancel {
+  background-color: #dc2626;
+  color: #ffffff;
+  border: 1px solid #dc2626;
+}
+
+.btn-confirm-cancel:hover {
+  background-color: #b91c1c;
+  border-color: #b91c1c;
+}
+
 /* Spinner animado */
 .spinner-border {
   display: inline-block;
@@ -2085,22 +2184,41 @@ button {
 
 /* --- ESTILOS DE IMPRESIÓN (PRINT STYLES) --- */
 @media print {
-  body * {
-    visibility: hidden;
+  html, body {
+    overflow: visible !important;
+    height: auto !important;
+    background: #ffffff !important;
+    margin: 0 !important;
+    padding: 0 !important;
   }
-  #orderSuccessModal, #orderSuccessModal * {
-    visibility: visible;
+  body > *:not(#orderSuccessModal) {
+    display: none !important;
   }
   #orderSuccessModal {
-    position: absolute;
-    left: 0;
-    top: 0;
-    width: 100%;
-    transform: none;
-    box-shadow: none;
-    border: none;
+    position: static !important;
+    display: block !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    max-height: none !important;
+    height: auto !important;
+    transform: none !important;
+    opacity: 1 !important;
+    visibility: visible !important;
+    overflow: visible !important;
+    box-shadow: none !important;
+    border: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
   }
-  .btn-print, .btn-close-modal, .site-header, .site-footer {
+  #orderSuccessModal .modal-scrollable-body {
+    overflow: visible !important;
+    max-height: none !important;
+    height: auto !important;
+    padding: 16px !important;
+  }
+  #orderSuccessModal .btn-close-drawer,
+  #orderSuccessModal .btn,
+  .btn-print {
     display: none !important;
   }
 }
