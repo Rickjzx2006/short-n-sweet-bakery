@@ -727,6 +727,8 @@ function handleCheckoutSubmit(e) {
     const orderNumber = 'SNS-' + Math.floor(100000 + Math.random() * 900000);
     const orderData = {
       orderNumber,
+      createdAt: Date.now(),
+      trackingStep: 0,
       date: new Date().toLocaleString('es-DO', { dateStyle: 'full', timeStyle: 'short' }),
       customer: {
         name: nameInput.value.trim(),
@@ -799,6 +801,137 @@ function clearFieldError(input) {
 }
 
 /* ==========================================================================
+   SEGUIMIENTO Y TRANSCURSO DEL PEDIDO (Estados en tiempo real)
+   ========================================================================== */
+function getOrderSteps(deliveryMethod) {
+  const isShipping = deliveryMethod === 'shipping';
+  return [
+    {
+      key: 'received',
+      label: 'Pedido recibido',
+      shortLabel: 'Recibido',
+      icon: '📝',
+      badgeClass: 'badge-status-received',
+      description: 'Tu orden ingresó al sistema y fue enviada a cocina.'
+    },
+    {
+      key: 'preparing',
+      label: 'En preparación',
+      shortLabel: 'Preparando',
+      icon: '🧁',
+      badgeClass: 'badge-status-preparing',
+      description: 'Nuestros reposteros están preparando y empacando tus postres.'
+    },
+    {
+      key: isShipping ? 'on_the_way' : 'ready',
+      label: isShipping ? 'En camino' : 'Listo para retirar',
+      shortLabel: isShipping ? 'En camino' : 'Listo',
+      icon: isShipping ? '🛵' : '🛍️',
+      badgeClass: 'badge-status-ready',
+      description: isShipping
+        ? 'El repartidor lleva tu pedido hacia tu dirección de entrega.'
+        : 'Tu pedido está empacado y esperando en mostrador (Piantini).'
+    },
+    {
+      key: 'delivered',
+      label: 'Entregado',
+      shortLabel: 'Entregado',
+      icon: '✅',
+      badgeClass: 'badge-status-delivered',
+      description: isShipping
+        ? 'Pedido entregado en tu dirección. ¡Disfruta tus postres!'
+        : 'Pedido retirado en tienda. ¡Disfruta tus postres!'
+    }
+  ];
+}
+
+function getOrderStepIndex(order) {
+  if (order.status === 'cancelled') {
+    const cancelledStep = typeof order.cancelledAtStep === 'number'
+      ? order.cancelledAtStep
+      : (typeof order.trackingStep === 'number' ? order.trackingStep : 0);
+    return Math.max(0, Math.min(3, cancelledStep));
+  }
+
+  const manualStep = typeof order.trackingStep === 'number' ? order.trackingStep : 0;
+  let autoStep = 0;
+
+  if (typeof order.createdAt === 'number') {
+    const elapsedSec = (Date.now() - order.createdAt) / 1000;
+    if (elapsedSec >= 90) {
+      autoStep = 3;
+    } else if (elapsedSec >= 45) {
+      autoStep = 2;
+    } else if (elapsedSec >= 15) {
+      autoStep = 1;
+    }
+  }
+
+  return Math.max(0, Math.min(3, Math.max(manualStep, autoStep)));
+}
+
+function renderOrderTrackerHtml(order, { allowAdvance = true } = {}) {
+  const steps = getOrderSteps(order.deliveryMethod);
+  const stepIndex = getOrderStepIndex(order);
+  const isCancelled = order.status === 'cancelled';
+  const currentStep = steps[stepIndex];
+  const progressPercent = Math.round((stepIndex / (steps.length - 1)) * 100);
+
+  const statusText = isCancelled
+    ? `<strong>Cancelado</strong> · El pedido se detuvo en "${currentStep.label}".`
+    : `<strong>${currentStep.label}</strong> · ${currentStep.description}`;
+
+  const stepsHtml = steps.map((step, idx) => {
+    let stepClass = 'order-step';
+    let dotContent = step.icon;
+
+    if (isCancelled) {
+      if (idx < stepIndex) {
+        stepClass += ' is-completed';
+        dotContent = '✓';
+      } else if (idx === stepIndex) {
+        stepClass += ' is-cancelled-step';
+        dotContent = '✕';
+      }
+    } else if (idx < stepIndex) {
+      stepClass += ' is-completed';
+      dotContent = '✓';
+    } else if (idx === stepIndex) {
+      stepClass += ' is-active';
+      if (stepIndex === steps.length - 1) {
+        stepClass += ' is-final-delivered';
+      }
+    }
+
+    return `
+      <div class="${stepClass}">
+        <div class="order-step-dot" aria-hidden="true">${dotContent}</div>
+        <span class="order-step-label">${idx === stepIndex && isCancelled ? 'Cancelado' : step.shortLabel}</span>
+      </div>
+    `;
+  }).join('');
+
+  return `
+    <div class="order-tracker ${isCancelled ? 'is-cancelled' : ''}">
+      <div class="order-tracker-top">
+        <div class="order-tracker-status-text">${statusText}</div>
+        ${!isCancelled && stepIndex < steps.length - 1 && allowAdvance ? `
+          <button type="button" class="btn-advance-stage" data-order-number="${order.orderNumber}" title="Simular avance al siguiente estado">
+            Avanzar etapa →
+          </button>
+        ` : ''}
+      </div>
+      <div class="order-tracker-steps" role="list" aria-label="Progreso del pedido">
+        <div class="order-tracker-track">
+          <div class="order-tracker-track-fill" style="width: ${progressPercent}%;"></div>
+        </div>
+        ${stepsHtml}
+      </div>
+    </div>
+  `;
+}
+
+/* ==========================================================================
    RECIBO Y CONFIRMACIÓN DE ORDEN (Criterio Éxito Stakeholder 4: <2 min en local)
    ========================================================================== */
 function showOrderConfirmationModal(order, options = {}) {
@@ -809,9 +942,12 @@ function showOrderConfirmationModal(order, options = {}) {
   const modalTitle = modal.querySelector('.modal-title');
   if (modalTitle) {
     if (options.isHistoryView) {
-      modalTitle.innerHTML = order.status === 'cancelled'
-        ? '<span>🧾</span> Detalle de la Orden <span class="badge badge-cancelled" style="margin-left: 8px;">Cancelado</span>'
-        : '<span>🧾</span> Detalle de la Orden';
+      const steps = getOrderSteps(order.deliveryMethod);
+      const stepIndex = getOrderStepIndex(order);
+      const statusBadge = order.status === 'cancelled'
+        ? '<span class="badge badge-cancelled" style="margin-left: 8px;">Cancelado</span>'
+        : `<span class="badge ${steps[stepIndex].badgeClass}" style="margin-left: 8px;">${steps[stepIndex].label}</span>`;
+      modalTitle.innerHTML = `<span>🧾</span> Detalle de la Orden ${statusBadge}`;
     } else {
       modalTitle.innerHTML = '<span>🎉</span> ¡Orden Recibida con Éxito!';
     }
@@ -824,6 +960,10 @@ function showOrderConfirmationModal(order, options = {}) {
   
   const deliveryBadge = document.getElementById('receiptDeliveryBadge');
   const deliveryInfo = document.getElementById('receiptDeliveryInfo');
+  const receiptTracker = document.getElementById('receiptOrderTracker');
+  if (receiptTracker) {
+    receiptTracker.innerHTML = renderOrderTrackerHtml(order, { allowAdvance: false });
+  }
   
   if (order.deliveryMethod === 'pickup') {
     deliveryBadge.textContent = 'Retiro en Local (Pick up)';
@@ -1024,6 +1164,7 @@ function initAccountModal() {
   const cancelOrderNumberLabel = document.getElementById('cancelOrderNumberLabel');
 
   let pendingCancelOrderNumber = null;
+  let trackingRefreshInterval = null;
 
   const escapeHtml = (str) => String(str)
     .replace(/&/g, '&amp;')
@@ -1037,9 +1178,16 @@ function initAccountModal() {
     if (modal) modal.classList.add('active');
     if (backdrop) backdrop.classList.add('active');
     document.body.style.overflow = 'hidden';
+
+    if (trackingRefreshInterval) clearInterval(trackingRefreshInterval);
+    trackingRefreshInterval = setInterval(renderHistory, 5000);
   };
 
   const closeAccount = () => {
+    if (trackingRefreshInterval) {
+      clearInterval(trackingRefreshInterval);
+      trackingRefreshInterval = null;
+    }
     if (modal) modal.classList.remove('active');
     if (backdrop) backdrop.classList.remove('active');
     document.body.style.overflow = '';
@@ -1087,6 +1235,13 @@ function initAccountModal() {
         return;
       }
 
+      const advanceBtn = e.target.closest('.btn-advance-stage');
+      if (advanceBtn) {
+        const orderNumber = advanceBtn.dataset.orderNumber;
+        if (orderNumber) advanceOrderStage(orderNumber);
+        return;
+      }
+
       const cancelBtn = e.target.closest('.btn-cancel-order');
       if (!cancelBtn) return;
 
@@ -1095,6 +1250,28 @@ function initAccountModal() {
 
       openCancelModal(orderNumber);
     });
+  }
+
+  function advanceOrderStage(orderNumber) {
+    try {
+      const orders = JSON.parse(localStorage.getItem('sns_orders_history') || '[]');
+      let nextLabel = '';
+      const updatedOrders = orders.map(ord => {
+        if (ord.orderNumber !== orderNumber || ord.status === 'cancelled') return ord;
+        const currentIdx = getOrderStepIndex(ord);
+        const nextIdx = Math.min(3, currentIdx + 1);
+        const steps = getOrderSteps(ord.deliveryMethod);
+        nextLabel = steps[nextIdx].label;
+        return { ...ord, trackingStep: nextIdx };
+      });
+      localStorage.setItem('sns_orders_history', JSON.stringify(updatedOrders));
+      renderHistory();
+      if (nextLabel) {
+        window.showToast?.(`Orden ${orderNumber} actualizada: ${nextLabel}`, 'info');
+      }
+    } catch (e) {
+      console.error(e);
+    }
   }
 
   if (cancelForm) {
@@ -1129,9 +1306,11 @@ function initAccountModal() {
   function cancelOrder(orderNumber, cancelReason) {
     try {
       const orders = JSON.parse(localStorage.getItem('sns_orders_history') || '[]');
-      const updatedOrders = orders.map(ord =>
-        ord.orderNumber === orderNumber ? { ...ord, status: 'cancelled', cancelReason } : ord
-      );
+      const updatedOrders = orders.map(ord => {
+        if (ord.orderNumber !== orderNumber) return ord;
+        const currentIdx = getOrderStepIndex(ord);
+        return { ...ord, status: 'cancelled', cancelledAtStep: currentIdx, cancelReason };
+      });
       localStorage.setItem('sns_orders_history', JSON.stringify(updatedOrders));
       renderHistory();
       window.showToast?.(`Pedido ${orderNumber} cancelado.`, 'info');
@@ -1157,6 +1336,13 @@ function initAccountModal() {
 
       historyContainer.innerHTML = orders.map(ord => {
         const isCancelled = ord.status === 'cancelled';
+        const steps = getOrderSteps(ord.deliveryMethod);
+        const stepIndex = getOrderStepIndex(ord);
+        const currentStep = steps[stepIndex];
+        const statusBadgeHtml = isCancelled
+          ? '<span class="badge badge-cancelled">Cancelado</span>'
+          : `<span class="badge ${currentStep.badgeClass}">${currentStep.label}</span>`;
+
         return `
           <div class="history-order-card ${isCancelled ? 'is-cancelled' : ''}">
             <div class="history-order-head">
@@ -1165,10 +1351,11 @@ function initAccountModal() {
                 <span class="badge ${ord.deliveryMethod === 'pickup' ? 'badge-brand' : 'badge-shipping'}">
                   ${ord.deliveryMethod === 'pickup' ? 'Retiro en Local' : 'Envío a Domicilio'}
                 </span>
-                ${isCancelled ? '<span class="badge badge-cancelled">Cancelado</span>' : ''}
+                ${statusBadgeHtml}
               </div>
             </div>
             <div class="history-order-date">${ord.date}</div>
+            ${renderOrderTrackerHtml(ord, { allowAdvance: true })}
             <div class="history-order-summary">
               ${ord.items.map(it => `<div>• ${it.quantity}x ${it.name}</div>`).join('')}
             </div>
@@ -1179,13 +1366,13 @@ function initAccountModal() {
             ` : ''}
             <div class="history-order-foot">
               <span>Total: <strong>${window.cartInstance.formatCurrency(ord.calculations.total)}</strong></span>
-              <span class="customer-tag">👤 ${ord.customer.name}</span>
+              <span class="customer-tag">👤 ${escapeHtml(ord.customer.name)}</span>
             </div>
             <div class="history-order-actions">
               <button type="button" class="btn-view-order" data-order-number="${ord.orderNumber}">
                 Ver orden
               </button>
-              ${!isCancelled ? `
+              ${!isCancelled && stepIndex < steps.length - 1 ? `
                 <button type="button" class="btn-cancel-order" data-order-number="${ord.orderNumber}">
                   Cancelar pedido
                 </button>
